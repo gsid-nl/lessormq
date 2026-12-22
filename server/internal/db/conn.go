@@ -67,11 +67,7 @@ func openMySQL(ctx context.Context, rawURL string, opts Options) (*DB, error) {
 		return nil, fmt.Errorf("DATABASE_QUEUE_URL: %w", err)
 	}
 	cfg := mysql.NewConfig()
-	cfg.Net = "tcp"
-	cfg.Addr = u.Host
-	if u.Port() == "" {
-		cfg.Addr = u.Hostname() + ":3306"
-	}
+	cfg.Net, cfg.Addr = mySQLAddress(u)
 	cfg.User = u.User.Username()
 	cfg.Passwd, _ = u.User.Password()
 	cfg.DBName = strings.TrimPrefix(u.Path, "/")
@@ -115,6 +111,19 @@ func openMySQL(ctx context.Context, rawURL string, opts Options) (*DB, error) {
 	pool.SetMaxIdleConns(opts.MaxOpen)
 	pool.SetConnMaxLifetime(5 * time.Minute)
 	return &DB{DB: pool, D: d}, nil
+}
+
+// mySQLAddress is where the server listens: the host and port of the URL, or the socket in
+// its unix_socket parameter, as Doctrine names it. Over the socket MariaDB and MySQL can tell
+// who connects by the system user, so that needs no password.
+func mySQLAddress(u *url.URL) (network, address string) {
+	if socket := u.Query().Get("unix_socket"); socket != "" {
+		return "unix", socket
+	}
+	if u.Port() == "" {
+		return "tcp", u.Hostname() + ":3306"
+	}
+	return "tcp", u.Host
 }
 
 func connector(cfg *mysql.Config) (*sql.DB, error) {

@@ -30,12 +30,12 @@ class ClientTest < Minitest::Test
 
   def test_publish_keeps_null_bodies_encodes_the_queue_and_formats_times_in_utc
     fake = FakeTransport.new.on("/v1/queues/q%2F1%20x/messages", [201, PUBLISHED])
-    at = Time.new(2030, 1, 1, 4, 0, 0, "+02:00")
+    at = Time.new(2030, 1, 1, 4, 0, 1.25r, "+02:00")
 
     client(fake).publish("q/1 x", nil, dedup_key: "k1", available_at: at)
 
     sent = fake.calls("/v1/queues/q%2F1%20x/messages").first
-    assert_equal({ "body" => nil, "dedup_key" => "k1", "available_at" => "2030-01-01T02:00:00Z" }, sent)
+    assert_equal({ "body" => nil, "dedup_key" => "k1", "available_at" => "2030-01-01T02:00:01.250Z" }, sent)
   end
 
   def test_publish_without_a_dedup_key_is_not_retried

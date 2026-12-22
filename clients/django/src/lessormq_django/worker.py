@@ -22,7 +22,7 @@ from django.tasks.base import TaskError
 from django.tasks.signals import task_finished, task_started
 from django.utils import timezone
 from django.utils.json import normalize_json
-from lessormq import Job, Message, Worker
+from lessormq import Job, Message, Worker, traceback_details
 
 from . import _messages
 from .backend import LessorMQBackend, _django_time
@@ -139,6 +139,8 @@ def run_worker(
             lease_seconds=lease_seconds,
             max_messages=max_tasks,
             max_seconds=max_seconds,
+            # The whole traceback goes with a failure, so get_result() gives it back.
+            error_details=traceback_details,
             # Signals reach the main thread only; it stops every worker.
             handle_signals=False,
         )

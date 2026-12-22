@@ -8,7 +8,7 @@ clients only claim, run, ack or fail.
     Worker(client, "mail", lambda message, job: send(message.body)).run()
 """
 
-from ._client import USER_AGENT, AsyncClient, Client
+from ._client import USER_AGENT, AsyncClient, Client, traceback_details
 from ._errors import (
     ApiError,
     AuthenticationError,
@@ -24,7 +24,7 @@ from ._errors import (
     TransportError,
     ValidationError,
 )
-from ._models import FailResult, Lease, Message, Published, Stats
+from ._models import FailResult, Lease, Message, MessageState, Published, Stats
 from ._worker import AsyncJob, AsyncWorker, Job, Worker
 
 __all__ = [
@@ -43,6 +43,7 @@ __all__ = [
     "LeaseLostError",
     "LessorMQError",
     "Message",
+    "MessageState",
     "NotFoundError",
     "PayloadTooLargeError",
     "PermanentFailure",
@@ -53,6 +54,7 @@ __all__ = [
     "TransportError",
     "ValidationError",
     "Worker",
+    "traceback_details",
 ]
 
 __version__ = "0.1.0"

@@ -92,7 +92,7 @@ def test_run_after_becomes_available_at(fake: Fake) -> None:
 
     tasks.add.using(run_after=run_after).enqueue(1, 2)
 
-    assert fake.calls("/v1/queues/shop-default/messages")[0]["available_at"] == "2030-01-01T10:30:00Z"
+    assert fake.calls("/v1/queues/shop-default/messages")[0]["available_at"] == "2030-01-01T10:30:00.000Z"
 
 
 def test_a_naive_run_after_is_local_time_without_use_tz(fake: Fake, settings: Any) -> None:
@@ -103,7 +103,7 @@ def test_a_naive_run_after_is_local_time_without_use_tz(fake: Fake, settings: An
 
     result = tasks.add.using(run_after=datetime(2030, 7, 1, 12, 0)).enqueue(1, 2)
 
-    assert fake.calls("/v1/queues/shop-default/messages")[0]["available_at"] == "2030-07-01T10:00:00Z"
+    assert fake.calls("/v1/queues/shop-default/messages")[0]["available_at"] == "2030-07-01T10:00:00.000Z"
     assert result.enqueued_at == datetime(2030, 1, 1, 1, 0)
 
 
@@ -212,6 +212,27 @@ def test_get_result_reads_attempts_times_and_the_last_error(fake: Fake) -> None:
     )
     with pytest.raises(ValueError, match="failed"):
         result.return_value
+
+
+def test_get_result_gives_the_whole_traceback_the_worker_sent(fake: Fake) -> None:
+    traceback = (
+        "Traceback (most recent call last):\n"
+        '  File "/app/tests/tasks.py", line 37, in flaky\n'
+        "    raise ConnectionError(\"upstream down\")\n"
+        "ConnectionError: upstream down\n"
+    )
+    details = {"file": "/app/tests/tasks.py", "line": 37, "traceback": traceback}
+    fake.on(
+        "/v1/messages/m1",
+        (200, message(status="failed", attempts=1, last_error={
+            "type": "ConnectionError", "message": "upstream down", "details": details, "attempt": 1,
+        })),
+    )
+
+    result = tasks.add.get_result("m1")
+
+    assert result.errors[0].exception_class is ConnectionError
+    assert result.errors[0].traceback == traceback
 
 
 def test_an_expired_lease_is_a_lease_expired_error(fake: Fake) -> None:

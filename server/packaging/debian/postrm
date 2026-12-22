@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+fi
+
+if [ "$1" = purge ]; then
+	rm -rf /etc/lessormq
+	# A SQLite database is data of the administrator, as one in MariaDB is.
+	if [ -d /var/lib/lessormq ] && ! rmdir /var/lib/lessormq 2>/dev/null; then
+		echo "/var/lib/lessormq still has files, such as a database: remove it yourself if nobody needs it."
+	fi
+fi

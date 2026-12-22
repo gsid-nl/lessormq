@@ -55,9 +55,29 @@ docker run --rm --env-file lessormq.env ghcr.io/gsid-nl/lessormq:<version> purge
 
 ## Without containers
 
-Every GitHub release also has the binary on its own, the same static build as the image:
+On Debian and Ubuntu, every GitHub release has a package, for amd64 and arm64. It holds the
+binary, the configuration file and the systemd units that follow below. As root:
+
+```sh
+# The latest release; or set v to the one you want.
+v=$(curl -fsSL https://api.github.com/repos/gsid-nl/lessormq/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+deb=lessormq-$v-linux-$(dpkg --print-architecture).deb
+curl -fsSLO https://github.com/gsid-nl/lessormq/releases/download/$v/$deb
+curl -fsSLO https://github.com/gsid-nl/lessormq/releases/download/$v/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+apt install ./$deb
+```
+
+Then make [the database](#the-database) and start [the service](#the-service). A newer
+package restarts the server when it was running. Coming from the tarball below, first
+remove what it installed, which goes before the package: `/usr/local/bin/lessormq` and
+`/etc/systemd/system/lessormq*`.
+
+### The tarball
+
+Every release also has the binary on its own, the same static build as the image:
 `lessormq-<version>-linux-amd64.tar.gz` and `-linux-arm64.tar.gz`, with `SHA256SUMS`
-over both. Each tarball holds the binary, an example configuration file (`lessormq.conf`)
+over all files. Each tarball holds the binary, an example configuration file (`lessormq.conf`)
 and systemd units for the server and the [scheduled jobs](#scheduled-jobs) (`systemd/`);
 the same files are in the repository, in
 [server/packaging](https://github.com/gsid-nl/lessormq/tree/main/server/packaging). As
@@ -86,9 +106,14 @@ itself when it starts. On MariaDB or MySQL:
 
 ```sql
 CREATE DATABASE lessormq CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'lessormq'@'localhost' IDENTIFIED BY 'secret';
+CREATE USER 'lessormq'@'localhost' IDENTIFIED VIA unix_socket;
 GRANT ALL PRIVILEGES ON lessormq.* TO 'lessormq'@'localhost';
 ```
+
+That user has no password: MariaDB sees that it is the system user `lessormq`, on the
+socket that `unix_socket` in the URL names. On MySQL that is `IDENTIFIED WITH auth_socket`,
+which first needs `INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'`. For a database on
+another host, use `IDENTIFIED BY 'secret'` and a URL with a host and that password.
 
 On PostgreSQL:
 
@@ -102,9 +127,9 @@ SQLite needs nothing: the server makes the file, in `/var/lib/lessormq`.
 ### The configuration file
 
 `/etc/lessormq/lessormq.conf` holds the [configuration](#configuration), one `NAME=value`
-per line. Set `DATABASE_QUEUE_URL` to the database (a password with characters such as
-`@`, `:` or `/` is percent-encoded there). The file holds that password, so only root and
-the service read it:
+per line. `DATABASE_QUEUE_URL` is the database (a password with characters such as `@`, `:`
+or `/` is percent-encoded there). The file can hold that password, so only root and the
+service read it:
 
 ```ini
 # /etc/lessormq/lessormq.conf
@@ -113,10 +138,12 @@ the service read it:
 # that is set overrides the line here. The file holds the database password: 0640,
 # root:lessormq.
 
-# The database. MySQL: ?serverVersion=8.4.0; PostgreSQL:
-# postgresql://lessormq:secret@127.0.0.1:5432/lessormq; SQLite:
-# sqlite:////var/lib/lessormq/lessormq.db
-DATABASE_QUEUE_URL=mysql://lessormq:secret@127.0.0.1:3306/lessormq?serverVersion=mariadb-10.11.0
+# The database: MariaDB on this host, which knows LessorMQ by its system user and asks no
+# password. Others:
+#   mysql://lessormq:secret@db.example.com:3306/lessormq
+#   postgresql://lessormq:secret@127.0.0.1:5432/lessormq
+#   sqlite:////var/lib/lessormq/lessormq.db
+DATABASE_QUEUE_URL=mysql://lessormq@localhost/lessormq?unix_socket=/run/mysqld/mysqld.sock
 
 # Only on localhost: a proxy in front of it does TLS.
 LISTEN=127.0.0.1:8080
@@ -182,7 +209,7 @@ WantedBy=multi-user.target
 ```
 
 ```sh
-systemctl daemon-reload
+systemctl daemon-reload  # after the tarball; the package did it
 systemctl enable --now lessormq.service lessormq-purge.timer lessormq-reap.timer
 curl http://127.0.0.1:8080/healthz
 ```
@@ -271,6 +298,7 @@ the server:
 ```sh
 mysql://user:password@host:3306/lessormq?serverVersion=mariadb-10.11.0
 mysql://user:password@host:3306/lessormq?serverVersion=8.4.0
+mysql://user@localhost/lessormq?unix_socket=/run/mysqld/mysqld.sock
 postgresql://user:password@host:5432/lessormq
 sqlite:////var/lib/lessormq/lessormq.db
 ```

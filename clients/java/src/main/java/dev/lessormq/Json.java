@@ -2,6 +2,7 @@ package dev.lessormq;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -48,10 +49,16 @@ final class Json {
         return out;
     }
 
-    /** RFC 3339 in UTC, to the second: the server takes no fractions. */
+    /**
+     * RFC 3339 in UTC, to the millisecond: the server keeps milliseconds, so a message is
+     * not due up to a second before the time asked for.
+     */
     static String format(Instant time) {
-        return DateTimeFormatter.ISO_INSTANT.format(time.truncatedTo(ChronoUnit.SECONDS));
+        return MILLISECONDS.format(time.truncatedTo(ChronoUnit.MILLIS));
     }
+
+    private static final DateTimeFormatter MILLISECONDS =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
 
     static Message message(JsonNode node, ObjectMapper mapper) {
         return new Message(text(node, "id"), text(node, "queue"), node.path("body").isMissingNode()

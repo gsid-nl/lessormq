@@ -162,7 +162,9 @@ func (c *Client) Publish(ctx context.Context, queue string, body any, opts *Publ
 		payload["delay_seconds"] = opts.DelaySeconds
 	}
 	if !opts.AvailableAt.IsZero() {
-		payload["available_at"] = opts.AvailableAt.UTC().Format(time.RFC3339)
+		// To the millisecond, as the server keeps it: whole seconds made a message due up
+		// to a second early.
+		payload["available_at"] = opts.AvailableAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
 	}
 	if opts.MaxAttempts > 0 {
 		payload["max_attempts"] = opts.MaxAttempts

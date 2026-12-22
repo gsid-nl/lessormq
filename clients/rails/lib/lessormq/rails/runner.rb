@@ -46,6 +46,7 @@ module LessorMQ
 
       # Runs until stopped, and returns the number of jobs handled.
       def run(handle_signals: true)
+        LessorMQ::Rails.stopping = false
         previous = handle_signals ? STOP_SIGNALS.to_h { |signal| [signal, Signal.trap(signal) { stop }] } : nil
         @logger&.info("LessorMQ: working queues #{@queues.join(', ')} with #{@threads} thread(s) each")
         threads = @workers.map { |worker| Thread.new { worker.run }.tap { |t| t.name = "lessormq-#{worker.queue}" } }
@@ -56,8 +57,11 @@ module LessorMQ
         previous&.each { |signal, handler| Signal.trap(signal, handler) }
       end
 
-      # Stops after the current jobs. Safe from any thread and from a signal handler.
+      # Stops after the current jobs; a job continuation stops at its next step (the queue
+      # adapter is stopping?) and resumes later from there. Safe from any thread and from a
+      # signal handler.
       def stop
+        LessorMQ::Rails.stopping = true
         @workers.each(&:stop)
       end
     end

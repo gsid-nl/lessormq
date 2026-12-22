@@ -204,6 +204,20 @@ func (m *Memory) HSet(_ context.Context, key, field, value string, ttl time.Dura
 	h.expires = time.Now().Add(ttl)
 }
 
+func (m *Memory) HDelUnchanged(_ context.Context, key string, fields map[string]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h := m.hashes[key]
+	if h == nil {
+		return
+	}
+	for f, v := range fields {
+		if cur, ok := h.fields[f]; ok && cur == v {
+			delete(h.fields, f)
+		}
+	}
+}
+
 func (m *Memory) HGetAll(_ context.Context, keys ...string) []map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()

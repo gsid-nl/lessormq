@@ -29,10 +29,14 @@ final class Time
         return $time->setTimezone(new DateTimeZone('UTC'));
     }
 
+    /**
+     * RFC 3339 in UTC, to the millisecond: the server keeps milliseconds, so a message is
+     * not due up to a second before the time asked for.
+     */
     public static function format(DateTimeInterface $time): string
     {
         return DateTimeImmutable::createFromInterface($time)
             ->setTimezone(new DateTimeZone('UTC'))
-            ->format('Y-m-d\TH:i:s\Z');
+            ->format('Y-m-d\TH:i:s.v\Z');
     }
 }

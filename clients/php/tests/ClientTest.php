@@ -59,6 +59,16 @@ class ClientTest extends TestCase
         $this->assertFalse($published->duplicate);
     }
 
+    public function testAvailableAtGoesInUtcToTheMillisecond(): void
+    {
+        $this->http->reply(201, $this->published(duplicate: false));
+        $at = new \DateTimeImmutable('2030-01-01 04:00:01.250987', new \DateTimeZone('+02:00'));
+
+        $this->client()->publish('mail', 'hello', new PublishOptions(availableAt: $at));
+
+        $this->assertSame('2030-01-01T02:00:01.250Z', $this->http->body(0)['available_at']);
+    }
+
     public function testPublishGetsADedupKeySoARetryCannotDuplicate(): void
     {
         $this->http->reply(503, ['code' => 'unavailable'])->reply(200, $this->published(duplicate: true));

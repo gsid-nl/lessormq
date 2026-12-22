@@ -216,6 +216,28 @@ func readWorkerEntry(s string) (workerEntry, bool) {
 	return e, true
 }
 
+// dropStaleWorkers removes from the hash in key the workers that are no longer listed:
+// last claim longer than workerListed ago and no message held. Each claim keeps the
+// whole hash alive, so without this a worker that is gone stays in it as long as any
+// other claims, and a worker named host:pid is a new one with every restart; the hashes
+// grew to thousands of fields, read whole on every stats request.
+func (a *App) dropStaleWorkers(ctx context.Context, key string, seen map[string]string, holding map[string]int64, now time.Time) {
+	listed := float64(now.Add(-workerListed).UnixMicro()) / 1e6
+	stale := map[string]string{}
+	for name, raw := range seen {
+		if _, holds := holding[name]; holds {
+			continue
+		}
+		if e, ok := readWorkerEntry(raw); !ok || e.Seen < listed {
+			stale[name] = raw
+			delete(seen, name)
+		}
+	}
+	if len(stale) > 0 {
+		a.Coord.HDelUnchanged(ctx, key, stale)
+	}
+}
+
 // workerCounts is how many workers are at work on each queue: claimed within the last
 // minute, or hold a message.
 func (a *App) workerCounts(ctx context.Context, tenant string, queues []string, holding map[string]map[string]int64) map[string]int64 {
@@ -225,8 +247,10 @@ func (a *App) workerCounts(ctx context.Context, tenant string, queues []string, 
 		keys[i] = seenKey(tenant, q)
 	}
 	hashes := a.Coord.HGetAll(ctx, keys...)
-	recent := float64(time.Now().Add(-workerRecent).UnixMicro()) / 1e6
+	now := time.Now()
+	recent := float64(now.Add(-workerRecent).UnixMicro()) / 1e6
 	for i, q := range queues {
+		a.dropStaleWorkers(ctx, keys[i], hashes[i], holding[q], now)
 		names := map[string]bool{}
 		for name := range holding[q] {
 			names[name] = true
@@ -257,7 +281,9 @@ func (a *App) Workers(ctx context.Context, p *Principal, queue string) (map[stri
 	}
 	holding := all[queue]
 	seen := a.Coord.HGetAll(ctx, seenKey(tenant, queue))[0]
-	nowF := float64(time.Now().UnixMicro()) / 1e6
+	now := time.Now()
+	a.dropStaleWorkers(ctx, seenKey(tenant, queue), seen, holding, now)
+	nowF := float64(now.UnixMicro()) / 1e6
 	waiting := a.Coord.ZAbove(ctx, waitingKey(tenant, queue), nowF)
 
 	type worker struct {

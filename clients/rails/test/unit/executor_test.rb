@@ -153,4 +153,35 @@ class ExecutorTest < ActiveSupport::TestCase
 
     refute LessorMQ.permanent?(error)
   end
+
+  test "a job continuation that fails after it advanced resumes in a copy that carries its progress" do
+    skip "job continuations need Rails 8.1" unless defined?(ActiveJob::Continuable)
+
+    # No error: the worker acks this message, the copy goes on from row 2.
+    run_job(ContinuationJob.new(2))
+
+    assert_enqueued_jobs 1
+    copy = ActiveJob::Base.deserialize(enqueued_jobs.first.stringify_keys)
+    run_job(copy)
+    assert_equal([[:prepare, nil], [:row, 0], [:row, 1], [:row, 2], [:row, 3]], Runs.all.map { |r| [r[:job], r[:row]] })
+  end
+
+  test "a job continuation that fails before any progress fails the message as before" do
+    skip "job continuations need Rails 8.1" unless defined?(ActiveJob::Continuable)
+
+    error = assert_raises(IOError) { run_job(ContinuationJob.new(-1)) }
+
+    assert_equal "prepare failed", error.message
+    assert_no_enqueued_jobs
+  end
+
+  test "a job continuation whose copy cannot be published fails the message" do
+    skip "job continuations need Rails 8.1" unless defined?(ActiveJob::Continuable)
+
+    ContinuationJob.abort_enqueue = true
+    assert_raises(ActiveJob::EnqueueError) { run_job(ContinuationJob.new(2)) }
+    assert_no_enqueued_jobs
+  ensure
+    ContinuationJob.abort_enqueue = false if defined?(ContinuationJob)
+  end
 end

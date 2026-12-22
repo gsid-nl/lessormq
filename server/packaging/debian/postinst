@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+	if ! getent passwd lessormq >/dev/null; then
+		adduser --quiet --system --group --home /var/lib/lessormq --no-create-home lessormq
+	fi
+	[ -d /etc/lessormq ] || install -d -m 0750 -o root -g lessormq /etc/lessormq
+	[ -d /var/lib/lessormq ] || install -d -m 0750 -o lessormq -g lessormq /var/lib/lessormq
+
+	# No conffile of dpkg: it would ask about the password in it at each upgrade.
+	conf=/etc/lessormq/lessormq.conf
+	[ -e $conf ] || install -m 0640 -o root -g lessormq /usr/share/lessormq/lessormq.conf $conf
+fi
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+	if [ -z "$2" ]; then
+		echo "LessorMQ needs a database before it can start: https://lessormq.dev/docs/self-hosting"
+	# Only when it was running.
+	elif ! systemctl try-restart lessormq.service; then
+		echo "The new version of LessorMQ does not start: see journalctl -u lessormq" >&2
+	fi
+fi

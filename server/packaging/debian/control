@@ -1,0 +1,15 @@
+Package: lessormq
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Guido Smit <guido@gsid.nl>
+Installed-Size: @SIZE@
+Depends: adduser
+Suggests: mariadb-server | virtual-mysql-server | postgresql, redis-server | valkey-server
+Section: net
+Priority: optional
+Homepage: https://lessormq.dev
+Description: multi-tenant message queue over HTTP
+ LessorMQ keeps queues in MariaDB, MySQL, PostgreSQL or SQLite. Workers claim
+ messages with a lease, and ack or fail them; the server does the retries, the
+ backoff and the dead-letter set. There are clients for PHP, Python, TypeScript,
+ Go, Java, Ruby and .NET.

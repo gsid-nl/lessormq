@@ -62,9 +62,12 @@ export function secondsLeft(lease: Lease): number {
   return (lease.leaseUntil.getTime() - Date.now()) / 1000;
 }
 
-/** An RFC 3339 time as the API writes them: UTC, whole seconds, `Z`. */
+/**
+ * An RFC 3339 time in UTC, to the millisecond (`Z`): the server keeps milliseconds, so a
+ * message is not due up to a second before the time asked for.
+ */
 export function formatTime(time: Date): string {
-  return time.toISOString().replace(/\.\d{3}Z$/, "Z");
+  return time.toISOString();
 }
 
 export function messageFrom<Body>(data: Schemas["DeliveredMessage"]): Message<Body> {

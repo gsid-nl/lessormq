@@ -17,10 +17,15 @@ def parse_time(value: str) -> datetime:
 
 
 def format_time(value: datetime) -> str:
-    """An aware datetime as the API writes times: UTC, whole seconds, ``Z``."""
+    """An aware datetime as RFC 3339 in UTC, to the millisecond (``Z``): the server keeps
+    milliseconds, so a message is not due up to a second before the time asked for."""
     if value.tzinfo is None:
         raise ValueError("pass an aware datetime (with a timezone)")
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _optional_time(value: Any) -> datetime | None:
+    return parse_time(str(value)) if value else None
 
 
 @dataclass(frozen=True)
@@ -146,4 +151,64 @@ class Stats:
         return cls(
             **{name: value for name, value in values.items() if name in known},
             other={name: value for name, value in values.items() if name not in known},
+        )
+
+
+@dataclass(frozen=True)
+class MessageState:
+    """What became of a published message, as the server has it (``Client.message``):
+    for the program that published it, or an administrator. Not what a handler runs;
+    that is :class:`Message`."""
+
+    id: str
+    queue: str
+    status: str
+    """``pending`` (ready, or delayed until ``available_at``), ``processing`` (leased),
+    ``completed`` (acked) or ``failed`` (out of attempts or permanent: the dead-letter set)."""
+    body: Any
+    headers: dict[str, str]
+    attempts: int
+    """Attempts started so far; an expired lease counts, a release does not."""
+    max_attempts: int
+    created_at: datetime
+    updated_at: datetime
+    available_at: datetime
+    dedup_key: str | None = None
+    started_at: datetime | None = None
+    """When the current or last attempt was claimed."""
+    lease_until: datetime | None = None
+    consumer: str | None = None
+    """The worker of the current or last attempt."""
+    last_error: dict[str, Any] | None = None
+    """The last failure as recorded: type, message, details, at, attempt, permanent, and
+    expired when the lease ran out."""
+    failed_routes: dict[str, datetime] = field(default_factory=dict)
+    """Route to the time an attempt last failed on it."""
+    completed_at: datetime | None = None
+    failed_at: datetime | None = None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> MessageState:
+        headers = data.get("headers")
+        last_error = data.get("last_error")
+        routes = data.get("failed_routes")
+        return cls(
+            id=str(data["id"]),
+            queue=str(data["queue"]),
+            status=str(data["status"]),
+            body=data.get("body"),
+            headers=headers if isinstance(headers, dict) else {},
+            attempts=int(data.get("attempts") or 0),
+            max_attempts=int(data["max_attempts"]),
+            created_at=parse_time(str(data["created_at"])),
+            updated_at=parse_time(str(data["updated_at"])),
+            available_at=parse_time(str(data["available_at"])),
+            dedup_key=data.get("dedup_key"),
+            started_at=_optional_time(data.get("started_at")),
+            lease_until=_optional_time(data.get("lease_until")),
+            consumer=data.get("consumer"),
+            last_error=last_error if isinstance(last_error, dict) else None,
+            failed_routes={str(k): parse_time(str(v)) for k, v in routes.items()} if isinstance(routes, dict) else {},
+            completed_at=_optional_time(data.get("completed_at")),
+            failed_at=_optional_time(data.get("failed_at")),
         )

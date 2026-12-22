@@ -32,5 +32,9 @@ final class LessorMQMessengerBundle extends AbstractBundle
             ])
             ->tag('messenger.transport_factory')
             ->tag('monolog.logger', ['channel' => 'messenger']);
+
+        $container->services()
+            ->set('lessormq.messenger.cancel_keepalive_alarm', CancelKeepaliveAlarm::class)
+            ->tag('kernel.event_subscriber');
     }
 }

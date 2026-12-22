@@ -11,6 +11,7 @@ from lessormq import (
     Client,
     FailResult,
     LeaseLostError,
+    NotFoundError,
     PermanentFailure,
     RateLimitedError,
     ServerError,
@@ -57,7 +58,16 @@ def test_publish_keeps_null_bodies_and_formats_times_in_utc() -> None:
     client(fake).publish("q/1", None, dedup_key="k1", available_at=at)
 
     sent = fake.calls("/v1/queues/q%2F1/messages")[0]
-    assert sent == {"body": None, "dedup_key": "k1", "available_at": "2030-01-01T02:00:00Z"}
+    assert sent == {"body": None, "dedup_key": "k1", "available_at": "2030-01-01T02:00:00.000Z"}
+
+
+def test_available_at_keeps_its_milliseconds() -> None:
+    fake = Fake().on("/v1/queues/mail/messages", (201, PUBLISHED))
+    at = datetime(2030, 1, 1, 2, 0, 1, 987654, tzinfo=timezone.utc)
+
+    client(fake).publish("mail", {}, available_at=at)
+
+    assert fake.calls("/v1/queues/mail/messages")[0]["available_at"] == "2030-01-01T02:00:01.987Z"
 
 
 def test_publish_without_a_dedup_key_is_not_retried() -> None:
@@ -219,6 +229,59 @@ def test_stats() -> None:
     result = client(fake).stats("mail")
 
     assert result.ready == 3 and result.failed == 1 and result.oldest_ready_seconds == 12
+
+
+STORED = {
+    "id": "m1",
+    "queue": "mail",
+    "status": "failed",
+    "body": {"to": "ada@example.com"},
+    "headers": {"type": "Welcome"},
+    "dedup_key": "welcome-1",
+    "attempts": 3,
+    "max_attempts": 3,
+    "available_at": "2030-01-01T00:00:05Z",
+    "started_at": "2030-01-01T00:00:06.250Z",
+    "lease_until": None,
+    "consumer": "w1",
+    "last_error": {"type": "TimeoutError", "message": "slow", "at": "2030-01-01T00:00:07Z", "attempt": 3,
+                   "permanent": False},
+    "failed_routes": {"vpn-a": "2030-01-01T00:00:07Z"},
+    "created_at": "2030-01-01T00:00:00Z",
+    "updated_at": "2030-01-01T00:00:07Z",
+    "completed_at": None,
+    "failed_at": "2030-01-01T00:00:07Z",
+}
+
+
+def test_message_reads_back_what_became_of_it() -> None:
+    fake = Fake().on("/v1/messages/m%2F1", (200, STORED))
+
+    state = client(fake).message("m/1")
+
+    assert (state.id, state.status, state.attempts, state.max_attempts) == ("m1", "failed", 3, 3)
+    assert state.body == {"to": "ada@example.com"} and state.headers == {"type": "Welcome"}
+    assert state.started_at == datetime(2030, 1, 1, 0, 0, 6, 250000, tzinfo=timezone.utc)
+    assert state.lease_until is None and state.completed_at is None
+    assert state.failed_at == datetime(2030, 1, 1, 0, 0, 7, tzinfo=timezone.utc)
+    assert state.last_error is not None and state.last_error["message"] == "slow"
+    assert state.failed_routes == {"vpn-a": datetime(2030, 1, 1, 0, 0, 7, tzinfo=timezone.utc)}
+    assert fake.requests[0].method == "GET"
+
+
+def test_message_that_is_gone() -> None:
+    fake = Fake().on("/v1/messages/m1", (404, {"code": "not_found"}))
+
+    with pytest.raises(NotFoundError):
+        client(fake).message("m1")
+
+
+async def test_async_message() -> None:
+    fake = Fake().on("/v1/messages/m1", (200, {**STORED, "status": "pending", "last_error": None, "failed_routes": {}}))
+    async with AsyncClient("https://mq.test", "k", retry_delay=0, http=httpx.AsyncClient(transport=fake.transport())) as c:
+        state = await c.message("m1")
+
+    assert state.status == "pending" and state.last_error is None and state.failed_routes == {}
 
 
 def test_the_key_stays_out_of_repr() -> None:

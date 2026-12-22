@@ -15,6 +15,9 @@ final class TransportOptions
     ];
 
     /**
+     * @param int         $waitSeconds   how long a claim waits for a message; 0 (the default)
+     *                                   answers at once, which a worker on several transports
+     *                                   needs: Messenger asks them in turn
      * @param string      $consumer      shown to administrators; host:pid by default
      * @param string|null $route         a fixed route for every claim
      * @param string|null $routeFile     a file whose content is the route, read on every claim
@@ -24,7 +27,7 @@ final class TransportOptions
     public function __construct(
         public readonly string $queue,
         public readonly string $apiKey,
-        public readonly int $waitSeconds = 5,
+        public readonly int $waitSeconds = 0,
         public readonly ?int $leaseSeconds = null,
         public readonly string $consumer = '',
         public readonly ?string $route = null,
@@ -62,7 +65,7 @@ final class TransportOptions
         return new self(
             $options['queue'],
             $options['api_key'],
-            (int) ($options['wait_seconds'] ?? 5),
+            (int) ($options['wait_seconds'] ?? 0),
             isset($options['lease_seconds']) ? (int) $options['lease_seconds'] : null,
             (string) ($options['consumer'] ?? (\LessorMQ\Worker::defaultConsumer() ?? '')),
             isset($options['route']) && $options['route'] !== '' ? (string) $options['route'] : null,

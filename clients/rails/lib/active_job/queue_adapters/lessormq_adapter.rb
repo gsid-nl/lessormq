@@ -28,12 +28,19 @@ module ActiveJob
         publish(job, timestamp)
       end
 
+      # True in a worker that is stopping (SIGTERM or SIGINT): a job continuation stops at
+      # its next step and resumes in a copy that carries its progress.
+      def stopping?
+        (defined?(super) && super) || LessorMQ::Rails.stopping?
+      end
+
       private
 
       def publish(job, timestamp)
         options = job.class.respond_to?(:lessormq_publish_options) ? job.class.lessormq_publish_options : {}
         dedup_key = options[:dedup_key]
         dedup_key = dedup_key.call(job) if dedup_key.respond_to?(:call)
+        dedup_key = nil if job.respond_to?(:lessormq_resuming?) && job.lessormq_resuming?
         # Whole seconds from the server's clock, rounded up so a job never runs early.
         delay = timestamp ? (timestamp.to_f - Time.now.to_f).ceil : 0
         published = client.publish(

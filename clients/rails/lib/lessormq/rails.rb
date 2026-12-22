@@ -71,6 +71,15 @@ module LessorMQ
       @config ||= Configuration.new
     end
 
+    # Set by the worker when it stops, for the queue adapter's stopping?.
+    def self.stopping=(value)
+      @stopping = value
+    end
+
+    def self.stopping?
+      @stopping == true
+    end
+
     def self.configure
       yield config
     end

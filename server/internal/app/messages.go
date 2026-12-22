@@ -94,7 +94,7 @@ func (a *App) Publish(ctx context.Context, p *Principal, queue string, in *Input
 		Body:            body.Bytes(),
 		Headers:         headers,
 		Status:          Pending,
-		ProcessingAfter: truncate(availableAt),
+		ProcessingAfter: toMillisecond(availableAt),
 		MaxAttempts:     maxAttempts,
 	}
 	if hasDedup {
@@ -683,11 +683,14 @@ func readTime(in *Input, field string, allowFraction bool) *time.Time {
 	return &t
 }
 
-func truncate(t *time.Time) *time.Time {
+// toMillisecond is what the database keeps of a time (DATETIME(3) and TIMESTAMP(3)).
+// Cutting to the second instead made a message due early: published at 10:00:00.900 with
+// a delay of 2 seconds, it was due at 10:00:02.000, 1.1 seconds later.
+func toMillisecond(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
 	}
-	v := t.Truncate(time.Second)
+	v := t.Truncate(time.Millisecond)
 	return &v
 }
 

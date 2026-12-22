@@ -84,6 +84,10 @@ def test_a_task_that_raises_is_failed_and_the_queue_decides(fake: Fake, signals:
     assert sent[0]["permanent"] is False
     assert sent[0]["error"]["type"] == "ConnectionError"
     assert sent[0]["error"]["message"] == "upstream down (x)"
+    # The whole traceback, so get_result() gives it back.
+    traceback = sent[0]["error"]["details"]["traceback"]
+    assert traceback.startswith("Traceback (most recent call last):")
+    assert "tasks.py" in traceback and traceback.endswith("ConnectionError: upstream down (x)\n")
     assert signals[-1] == ("finished", TaskResultStatus.FAILED, ["builtins.ConnectionError"])
 
 

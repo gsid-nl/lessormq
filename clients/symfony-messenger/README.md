@@ -28,8 +28,6 @@ framework:
         transports:
             mail:
                 dsn: 'lessormq://%env(LESSORMQ_KEY)%@mq.example.com/mail'
-                options:
-                    wait_seconds: 5
                 # Required: retries are the queue's, not Messenger's.
                 retry_strategy:
                     max_retries: 0
@@ -44,7 +42,7 @@ same cluster. Options, in the DSN query or under `options:`:
 |---|---|---|
 | `queue` | DSN path | the queue |
 | `api_key` | DSN user | a key with the publish and/or consume scope |
-| `wait_seconds` | 5 | how long a claim waits for a message (at most 20) |
+| `wait_seconds` | 0 | how long a claim waits for a message (at most 20); see below |
 | `lease_seconds` | the queue's | lease per claim, and per keepalive |
 | `consumer` | host:pid | shown to administrators, in the server's list of workers |
 | `route` | none | the path this worker runs jobs through (VPN, proxy, account) |
@@ -54,6 +52,15 @@ same cluster. Options, in the DSN query or under `options:`:
 
 There is no option for retries, delays or dead-lettering: set those on the queue
 (`PATCH /v1/queues/{queue}`).
+
+`wait_seconds` is 0 by default: a claim answers at once, and when no transport had a
+message the worker sleeps (`messenger:consume --sleep`, 1 second by default) before it
+asks again. Set it (up to 20) only for a worker that consumes this transport alone, to
+get a message the moment it is published with fewer requests. A worker on several
+transports (`messenger:consume mail events`) asks them in turn and starts again at the
+first after every message it handled, so a wait on an empty transport holds up the
+others: with 5 seconds, every message on `events` waits 5 seconds for an empty `mail`,
+and a transport after a busy one is hardly reached.
 
 ## Dispatch
 
@@ -84,6 +91,11 @@ With `--keepalive` the lease is renewed (for `lease_seconds`, or the queue's lea
 few seconds while a handler runs; use it for handlers that can take longer than the
 lease. A failed renewal is logged and tried again at the next one; it does not fail the
 message. `messenger:stats` shows the queue's ready plus delayed messages.
+
+When a worker stops (at `--time-limit`, say), the bundle cancels the alarm `--keepalive`
+left pending. Symfony Console puts the default SIGALRM handler back once the command
+returns, so without this a worker that is slow to shut down is killed by that alarm
+(exit 142) instead of exiting cleanly.
 
 ## How it behaves
 

@@ -1253,7 +1253,7 @@ components:
         available_at:
           type: string
           format: date-time
-          description: Make the message available at this time. Not together with `delay_seconds`.
+          description: Make the message available at this time, kept to the millisecond. Not together with `delay_seconds`.
         max_attempts:
           type: integer
           minimum: 1

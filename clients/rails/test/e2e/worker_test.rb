@@ -66,9 +66,9 @@ class WorkerTest < Minitest::Test
     Admin.call(:patch, "/v1/queues/#{queue}", TENANT_KEY, patch)
   end
 
-  def work(queue, max_messages: 1, wait_seconds: 2)
-    LessorMQ::Rails::Runner.new(queues: [queue], max_messages: max_messages, wait_seconds: wait_seconds)
-                           .run(handle_signals: false)
+  def work(queue, max_messages: 1, wait_seconds: 2, max_seconds: 30)
+    LessorMQ::Rails::Runner.new(queues: [queue], max_messages: max_messages, wait_seconds: wait_seconds,
+                                max_seconds: max_seconds).run(handle_signals: false)
   end
 
   def test_a_dispatched_job_is_run_by_the_worker_and_acked
@@ -147,5 +147,46 @@ class WorkerTest < Minitest::Test
       Process.kill("KILL", pid)
       Process.wait(pid)
     end
+  end
+end
+
+if defined?(ActiveJob::Continuable)
+  # A job continuation that fails at row 2 on its first run, after rows 0 and 1.
+  class ImportJob < ActiveJob::Base
+    include ActiveJob::Continuable
+
+    queue_as :import
+    lessormq_options dedup_key: "import"
+    self.resume_options = { wait: 0 }
+
+    def self.rows
+      @rows ||= []
+    end
+
+    def perform
+      step :rows, start: 0 do |step|
+        (step.cursor...4).each do |row|
+          raise IOError, "row #{row} failed" if row == 2 && resumptions.zero?
+
+          self.class.rows << row
+          step.advance!
+        end
+      end
+    end
+  end
+end
+
+class WorkerTest
+  def test_a_job_continuation_resumes_from_its_progress_in_a_new_message
+    skip "job continuations need Rails 8.1" unless defined?(ActiveJob::Continuable)
+
+    ImportJob.rows.clear
+    job = ImportJob.perform_later
+
+    assert_equal 2, work("import", max_messages: 2)
+    assert_equal [0, 1, 2, 3], ImportJob.rows
+    assert_equal "completed", fetch_message(job.provider_job_id)["status"]
+    stats = Admin.call(:get, "/v1/queues/import", TENANT_KEY)["stats"]
+    assert_equal [2, 0, 0], [stats["completed"], stats["ready"] + stats["delayed"], stats["failed"]]
   end
 end

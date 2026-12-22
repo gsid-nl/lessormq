@@ -1,6 +1,7 @@
 package db
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -38,5 +39,22 @@ func TestNullTime(t *testing.T) {
 	}
 	if err := n.Scan(nil); err != nil || n.Valid {
 		t.Fatalf("null: %v", n)
+	}
+}
+
+func TestMySQLAddress(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"mysql://u:p@db.example.com/lessormq?serverVersion=8.4.0":            {"tcp", "db.example.com:3306"},
+		"mysql://u:p@127.0.0.1:3307/lessormq":                                {"tcp", "127.0.0.1:3307"},
+		"mysql://u@localhost/lessormq?unix_socket=/run/mysqld/mysqld.sock":   {"unix", "/run/mysqld/mysqld.sock"},
+		"mysql://u@localhost/lessormq?unix_socket=%2Frun%2Fm.sock&charset=x": {"unix", "/run/m.sock"},
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if network, address := mySQLAddress(u); network != want[0] || address != want[1] {
+			t.Errorf("%s: %s %s, want %v", raw, network, address, want)
+		}
 	}
 }

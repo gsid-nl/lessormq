@@ -100,4 +100,25 @@ class AdapterTest < ActiveSupport::TestCase
     refute_includes config.inspect, "lmq_secret"
     assert_raises(ArgumentError) { LessorMQ::Rails::Configuration.new.tap { |c| c.url = nil }.client }
   end
+
+  test "the copy a job continuation resumes in goes without its dedup_key" do
+    skip "job continuations need Rails 8.1" unless defined?(ActiveJob::Continuable)
+
+    ContinuationJob.perform_later
+    job = ContinuationJob.new
+    job.instance_variable_set(:@lessormq_resuming, true)
+    job.enqueue
+
+    sent = @fake.calls("/v1/queues/mail/messages")
+    assert_equal "import", sent[0]["dedup_key"]
+    assert_match(/\Almq-auto-/, sent[1]["dedup_key"])
+  end
+
+  test "a stopping worker makes the adapter stopping, so a continuation stops at its next step" do
+    refute @adapter.stopping?
+    LessorMQ::Rails.stopping = true
+    assert @adapter.stopping?
+  ensure
+    LessorMQ::Rails.stopping = false
+  end
 end

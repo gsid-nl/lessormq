@@ -35,6 +35,18 @@ jobs:
       - run: composer install --no-interaction --no-progress
       - run: php docs/tools/build.php --check
 
+  # The Debian package on a machine with systemd: the steps of docs/self-hosting.md.
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: VERSION=0.0.0 tools/build-deb.sh
+      - run: sudo tools/test-deb.sh dist/*.deb
+
   conformance:
     runs-on: ubuntu-latest
     steps:

@@ -4,7 +4,8 @@
 #
 #   0.3.0             the server (ghcr.io/gsid-nl/lessormq:0.3.0, :0.3, :latest, and a
 #                     GitHub release with the static linux binaries for amd64 and arm64,
-#                     with a config file and systemd units, and their SHA256SUMS) and every client at 0.3.0: PyPI lessormq, npm
+#                     with a config file and systemd units, the same as Debian packages,
+#                     and their SHA256SUMS) and every client at 0.3.0: PyPI lessormq, npm
 #                     lessormq, Packagist lessormq/client, lessormq/messenger and
 #                     lessormq/laravel (tags v0.3.0 on gsid-nl/lessormq-php, -messenger
 #                     and -laravel), Go (tag v0.3.0 on
@@ -149,7 +150,7 @@ jobs:
       # The binary of the image on its own, for hosts without containers (a systemd
       # service, see docs/self-hosting.md): the same static build, one tarball per
       # architecture with the licence, an example lessormq.conf and the systemd units
-      # (server/packaging), and SHA256SUMS over the tarballs.
+      # (server/packaging), the same as a Debian package, and SHA256SUMS over all of it.
       - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
@@ -166,10 +167,11 @@ jobs:
               go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
               -o "build/$name/lessormq" ./cmd/lessormq
             cp ../LICENSE "build/$name/"
-            cp -R packaging/. "build/$name/"
+            cp -R packaging/lessormq.conf packaging/systemd "build/$name/"
             tar -C build -czf "../dist/$name.tar.gz" "$name"
+            ARCH=$arch ../tools/build-deb.sh
           done
-          (cd ../dist && sha256sum *.tar.gz > SHA256SUMS)
+          (cd ../dist && sha256sum *.tar.gz *.deb > SHA256SUMS)
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

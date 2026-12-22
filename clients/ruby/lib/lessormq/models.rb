@@ -3,7 +3,8 @@
 require "time"
 
 module LessorMQ
-  # Times as the API writes them: RFC 3339, UTC, whole seconds.
+  # Times in RFC 3339, UTC. Sent to the millisecond, which the server keeps: whole seconds
+  # made a message due up to a second early.
   module Times
     module_function
 
@@ -12,7 +13,7 @@ module LessorMQ
     end
 
     def format(time)
-      time.getutc.strftime("%Y-%m-%dT%H:%M:%SZ")
+      time.getutc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
     end
   end
 

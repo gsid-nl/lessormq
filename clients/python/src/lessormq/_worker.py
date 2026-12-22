@@ -72,6 +72,7 @@ class _Settings:
         max_messages: int | None,
         max_seconds: float | None,
         error_pause: float,
+        error_details: Callable[[BaseException], Any] | None,
     ) -> None:
         self.consumer = consumer if consumer is not None else default_consumer()
         self.route = route
@@ -83,6 +84,18 @@ class _Settings:
         self.max_messages = max_messages
         self.max_seconds = max_seconds
         self.error_pause = error_pause
+        self.error_details = error_details
+
+    def details(self, error: BaseException, logger: logging.Logger) -> Any:
+        """The details for a failure from the error_details hook; None (where the error was
+        raised) without one, or when the hook itself fails: the failure is still reported."""
+        if self.error_details is None:
+            return None
+        try:
+            return self.error_details(error)
+        except Exception:
+            logger.exception("error_details failed; reporting the failure without its details")
+            return None
 
     def interval(self, lease: Lease) -> float:
         return self.extend_every if self.extend_every is not None else max(1.0, lease.seconds_left() / 3)
@@ -121,6 +134,7 @@ class Worker:
         max_messages: int | None = None,
         max_seconds: float | None = None,
         error_pause: float = 1.0,
+        error_details: Callable[[BaseException], Any] | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         """
@@ -134,13 +148,16 @@ class Worker:
         :param max_messages: stop after this many messages
         :param max_seconds: stop after running this long
         :param error_pause: seconds to wait after the server could not be reached
+        :param error_details: the details sent with a failure, from the exception (any
+            JSON value); where it was raised by default. :func:`lessormq.traceback_details`
+            sends the whole traceback.
         """
         self._client = client
         self._queue = queue
         self._handler = handler
         self._settings = _Settings(
             consumer, route, wait_seconds, lease_seconds, extend_every, auto_extend,
-            handle_signals, max_messages, max_seconds, error_pause,
+            handle_signals, max_messages, max_seconds, error_pause, error_details,
         )
         self._logger = logger or logging.getLogger("lessormq")
         self._stopping = threading.Event()
@@ -226,7 +243,7 @@ class Worker:
             return
 
         def fail() -> None:
-            result = self._client.fail(lease, error)
+            result = self._client.fail(lease, error, details=self._settings.details(error, self._logger))
             self._logger.info(
                 "Message failed",
                 extra={
@@ -309,6 +326,7 @@ class AsyncWorker:
         max_messages: int | None = None,
         max_seconds: float | None = None,
         error_pause: float = 1.0,
+        error_details: Callable[[BaseException], Any] | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         """The same settings as :class:`Worker`."""
@@ -317,7 +335,7 @@ class AsyncWorker:
         self._handler = handler
         self._settings = _Settings(
             consumer, route, wait_seconds, lease_seconds, extend_every, auto_extend,
-            handle_signals, max_messages, max_seconds, error_pause,
+            handle_signals, max_messages, max_seconds, error_pause, error_details,
         )
         self._logger = logger or logging.getLogger("lessormq")
         self._stopping = asyncio.Event()
@@ -404,7 +422,7 @@ class AsyncWorker:
             return
 
         async def fail() -> None:
-            result = await self._client.fail(lease, error)
+            result = await self._client.fail(lease, error, details=self._settings.details(error, self._logger))
             self._logger.info(
                 "Message failed",
                 extra={

@@ -789,7 +789,7 @@ Type: map of string
 | `headers` | [Headers](#headers) |  |
 | `dedup_key` | string (up to 255 characters) | While a message with this key is open in this queue, publishing again returns that message. |
 | `delay_seconds` | integer (min 0) | Make the message available this many seconds from now. Not together with `available_at`. |
-| `available_at` | string (date-time) | Make the message available at this time. Not together with `delay_seconds`. |
+| `available_at` | string (date-time) | Make the message available at this time, kept to the millisecond. Not together with `delay_seconds`. |
 | `max_attempts` | integer (min 1) | Overrides the queue's `max_attempts` for this message, capped at the queue's `max_attempts_limit`. |
 
 ### PublishResponse

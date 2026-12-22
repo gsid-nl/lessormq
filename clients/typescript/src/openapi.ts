@@ -687,7 +687,7 @@ export interface components {
             delay_seconds?: number;
             /**
              * Format: date-time
-             * @description Make the message available at this time. Not together with `delay_seconds`.
+             * @description Make the message available at this time, kept to the millisecond. Not together with `delay_seconds`.
              */
             available_at?: string;
             /** @description Overrides the queue's `max_attempts` for this message, capped at the queue's `max_attempts_limit`. */

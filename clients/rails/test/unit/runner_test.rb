@@ -70,5 +70,9 @@ class RunnerTest < ActiveSupport::TestCase
     assert thread.join(5), "the runner did not stop"
     assert_operator thread.value, :>=, 1
     assert_equal "DEFAULT", Signal.trap("TERM", previous)
+    # A job continuation still running would stop at its next step.
+    assert LessorMQ::Rails.stopping?
+  ensure
+    LessorMQ::Rails.stopping = false
   end
 end

@@ -113,3 +113,32 @@ class GiveUpJob < ApplicationJob
     raise IOError, "upstream gone"
   end
 end
+
+if defined?(ActiveJob::Continuable)
+  # A job continuation (Rails 8.1): a step, then rows with a cursor. fail_at raises at that
+  # row on the first run only (-1: in the first step, before any progress).
+  class ContinuationJob < ApplicationJob
+    include ActiveJob::Continuable
+
+    queue_as :mail
+    lessormq_options dedup_key: "import"
+    class_attribute :abort_enqueue, default: false
+    before_enqueue { throw :abort if self.class.abort_enqueue }
+
+    def perform(fail_at = nil)
+      step :prepare do
+        raise IOError, "prepare failed" if fail_at == -1
+
+        Runs.add(job: :prepare)
+      end
+      step :rows, start: 0 do |step|
+        (step.cursor...4).each do |row|
+          raise IOError, "row #{row} failed" if row == fail_at && resumptions.zero?
+
+          Runs.add(job: :row, row: row)
+          step.advance!
+        end
+      end
+    end
+  end
+end

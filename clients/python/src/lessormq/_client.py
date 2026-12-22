@@ -24,7 +24,7 @@ from urllib.parse import quote
 import httpx
 
 from ._errors import ApiError, PermanentFailure, RateLimitedError, ServerError, TransportError
-from ._models import FailResult, Lease, Published, Stats, format_time, parse_time
+from ._models import FailResult, Lease, MessageState, Published, Stats, format_time, parse_time
 
 __all__ = ["USER_AGENT", "AsyncClient", "Client"]
 
@@ -202,6 +202,10 @@ class _Base:
     @staticmethod
     def _stats_call(queue: str) -> _Call:
         return _Call("GET", f"/v1/queues/{_segment(queue)}", None, True)
+
+    @staticmethod
+    def _message_call(message_id: str) -> _Call:
+        return _Call("GET", f"/v1/messages/{_segment(message_id)}", None, True)
 
     # Sending, shared parts.
 
@@ -413,6 +417,16 @@ class Client(_Base):
         for monitoring."""
         return Stats.from_api(self._send(self._stats_call(queue)).body.get("stats") or {})
 
+    def message(self, message_id: str) -> MessageState:
+        """What became of a message: its status, attempts, times and last error. Needs the
+        publish scope (for a message in one of the key's queues) or admin. Not part of the
+        protocol; for a program that reads back what it published.
+
+        :raises NotFoundError: when the message is gone (after the queue's retention,
+            deleted) or never was
+        """
+        return MessageState.from_api(self._send(self._message_call(message_id)).body)
+
     def _send(self, call: _Call) -> _Response:
         attempt = 0
         while True:
@@ -544,6 +558,10 @@ class AsyncClient(_Base):
         """See :meth:`Client.stats`."""
         return Stats.from_api((await self._send(self._stats_call(queue))).body.get("stats") or {})
 
+    async def message(self, message_id: str) -> MessageState:
+        """See :meth:`Client.message`."""
+        return MessageState.from_api((await self._send(self._message_call(message_id))).body)
+
     async def _send(self, call: _Call) -> _Response:
         attempt = 0
         while True:
@@ -570,6 +588,20 @@ def _message_path(lease: Lease, action: str) -> str:
 def _type_name(error: BaseException) -> str:
     cls = type(error)
     return cls.__qualname__ if cls.__module__ == "builtins" else f"{cls.__module__}.{cls.__qualname__}"
+
+
+_MAX_TRACEBACK = 16_000
+
+
+def traceback_details(error: BaseException) -> dict[str, Any] | None:
+    """Fail details with the whole traceback, for ``Worker(error_details=...)``: where the
+    exception was raised (``file``, ``line``) and ``traceback`` as Python prints it, its
+    last 16,000 characters when longer."""
+    origin = _origin(error)
+    text = "".join(traceback.format_exception(error))
+    if len(text) > _MAX_TRACEBACK:
+        text = "...\n" + text[-_MAX_TRACEBACK:]
+    return {**(origin or {}), "traceback": text}
 
 
 def _origin(error: BaseException) -> dict[str, Any] | None:

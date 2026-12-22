@@ -5,7 +5,17 @@ import time
 import httpx
 
 from fake import FAIL_RESULT, LEASE, Fake
-from lessormq import AsyncClient, AsyncJob, AsyncWorker, Client, Job, Message, PermanentFailure, Worker
+from lessormq import (
+    AsyncClient,
+    AsyncJob,
+    AsyncWorker,
+    Client,
+    Job,
+    Message,
+    PermanentFailure,
+    Worker,
+    traceback_details,
+)
 
 SHORT_LEASE = {**LEASE, "lease_until": "2030-01-01T00:00:30Z"}
 
@@ -44,6 +54,35 @@ def test_a_handler_that_raises_fails_and_the_worker_goes_on() -> None:
     assert len(sent) == 2
     assert sent[0]["permanent"] is True
     assert sent[0]["error"]["type"] == "lessormq._errors.PermanentFailure"
+
+
+def deliver(message: Message, job: Job) -> None:
+    raise TimeoutError("mail server slow")
+
+
+def test_error_details_shape_the_fail_report() -> None:
+    fake = Fake().on("/v1/queues/mail/claims", (200, LEASE)).on("/v1/messages/m1/fail", (200, FAIL_RESULT))
+
+    worker(fake, deliver, error_details=traceback_details).run()
+
+    details = fake.calls("/v1/messages/m1/fail")[0]["error"]["details"]
+    assert details["file"].endswith("test_worker.py")
+    assert details["traceback"].startswith("Traceback (most recent call last):")
+    assert 'raise TimeoutError("mail server slow")' in details["traceback"]
+    assert details["traceback"].endswith("TimeoutError: mail server slow\n")
+
+
+def test_a_failing_error_details_hook_still_reports_the_failure() -> None:
+    fake = Fake().on("/v1/queues/mail/claims", (200, LEASE)).on("/v1/messages/m1/fail", (200, FAIL_RESULT))
+
+    def broken(error: BaseException) -> object:
+        raise RuntimeError("bug in the hook")
+
+    worker(fake, deliver, error_details=broken).run()
+
+    sent = fake.calls("/v1/messages/m1/fail")[0]["error"]
+    assert sent["message"] == "mail server slow"
+    assert sent["details"]["file"].endswith("test_worker.py")
 
 
 def test_the_lease_is_extended_while_the_handler_runs() -> None:

@@ -88,7 +88,7 @@ class TransportTest extends TestCase
         $this->assertSame('r-1', $received[0]->last(LessorMQReceivedStamp::class)->lease->receipt);
         $this->assertSame('m-1', $received[0]->last(TransportMessageIdStamp::class)->getId());
         $this->assertSame(
-            ['consumer' => 'host-1', 'wait_seconds' => 5],
+            ['consumer' => 'host-1'],
             $this->http->body(1),
         );
     }

@@ -148,7 +148,7 @@ may read the messages of its queues. The result is the message as the server has
 |---|---|
 | `status` | `pending`: `READY`, `processing`: `RUNNING`, `completed`: `SUCCESSFUL`, `failed`: `FAILED` (the dead-letter set) |
 | `attempts`, `worker_ids` | one entry per attempt; the server names the worker of the last claim only, the others are empty |
-| `errors` | the last error only, with the class the worker reported and where it was raised; an attempt whose lease ran out is `lessormq_django.LeaseExpired` |
+| `errors` | the last error only, with the class the worker reported and its whole traceback (the worker of this package sends it; from another worker only where it was raised); an attempt whose lease ran out is `lessormq_django.LeaseExpired` |
 | `enqueued_at` | `created_at` |
 | `started_at`, `last_attempted_at` | when the current or last attempt was claimed; none while the task waits for its next attempt |
 | `finished_at` | `completed_at` or `failed_at` |

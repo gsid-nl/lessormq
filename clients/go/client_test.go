@@ -42,14 +42,14 @@ func TestPublishSendsTheBodyAndAnAutomaticDedupKey(t *testing.T) {
 
 func TestPublishKeepsNullBodiesEncodesQueuesAndWritesUTC(t *testing.T) {
 	f := newFake(t).on("/v1/queues/q%2F1/messages", status(201, publishedJSON))
-	at := time.Date(2030, 1, 1, 3, 0, 0, 500, time.FixedZone("CET", 3600))
+	at := time.Date(2030, 1, 1, 3, 0, 0, int(250*time.Millisecond+500), time.FixedZone("CET", 3600))
 
 	if _, err := f.client().Publish(ctx, "q/1", nil, &PublishOptions{DedupKey: "k1", AvailableAt: at}); err != nil {
 		t.Fatal(err)
 	}
 
 	got, _ := json.Marshal(f.calls("/v1/queues/q%2F1/messages")[0])
-	if string(got) != `{"available_at":"2030-01-01T02:00:00Z","body":null,"dedup_key":"k1"}` {
+	if string(got) != `{"available_at":"2030-01-01T02:00:00.250Z","body":null,"dedup_key":"k1"}` {
 		t.Errorf("sent %s", got)
 	}
 }

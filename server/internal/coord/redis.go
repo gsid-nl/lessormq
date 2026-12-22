@@ -227,6 +227,43 @@ func (r *Redis) HSet(ctx context.Context, key, field, value string, ttl time.Dur
 	}
 }
 
+// hDelUnchanged removes from the hash in KEYS[1] each field ARGV[i] that still holds
+// ARGV[i+1].
+var hDelUnchanged = redis.NewScript(`
+local n = 0
+for i = 1, #ARGV, 2 do
+    if redis.call('HGET', KEYS[1], ARGV[i]) == ARGV[i + 1] then
+        n = n + redis.call('HDEL', KEYS[1], ARGV[i])
+    end
+end
+return n
+`)
+
+// hDelBatch is how many fields one script call checks, so a large clean-up does not hold
+// Redis up in one go.
+const hDelBatch = 500
+
+func (r *Redis) HDelUnchanged(ctx context.Context, key string, fields map[string]string) {
+	args := make([]any, 0, 2*min(len(fields), hDelBatch))
+	run := func() bool {
+		if err := hDelUnchanged.Run(ctx, r.client, []string{key}, args...).Err(); err != nil && err != redis.Nil {
+			r.warn("Could not remove workers", err)
+			return false
+		}
+		args = args[:0]
+		return true
+	}
+	for f, v := range fields {
+		args = append(args, f, v)
+		if len(args) == 2*hDelBatch && !run() {
+			return
+		}
+	}
+	if len(args) > 0 {
+		run()
+	}
+}
+
 func (r *Redis) HGetAll(ctx context.Context, keys ...string) []map[string]string {
 	out := make([]map[string]string, len(keys))
 	pipe := r.client.Pipeline()

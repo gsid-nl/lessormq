@@ -144,10 +144,15 @@ LessorMQ::Rails::Runner.new(queues: %w[mail], threads: 2).run
 - **Errors** reach Rails' error reporter (and so Sentry, Honeybadger, ...) as in any
   ActiveJob backend: every failed attempt; a discarded job only with `report: true`
   (Rails 8.1).
-- **Job continuations** (Rails 8.1) run their steps, but the progress is not kept between
-  attempts: LessorMQ redelivers the message as it was published, so a failed attempt
-  starts again from the first step. The worker does not interrupt jobs when it stops;
-  it waits for them.
+- **Job continuations** (Rails 8.1) keep their progress. When one resumes (after an error
+  once it advanced, or when the worker stops) ActiveJob enqueues a copy that carries the
+  progress, as with any backend, and the current message is acked: LessorMQ cannot change
+  a message's body. The copy goes without the job's `dedup_key`, which the acked message
+  still holds, and counts its attempts afresh; set `max_resumptions` to bound how often a
+  job that keeps failing after progress comes back. On SIGTERM or SIGINT the queue adapter
+  is `stopping?`, so a running continuation stops at its next step and resumes there;
+  other jobs run to the end. A continuation that fails before any progress, and a copy that
+  cannot be published, fail the message as any job does.
 - **Enqueue after commit**: a job enqueued inside a database transaction is published
   after the commit when `enqueue_after_transaction_commit` is on: by default on Rails
   7.2, with `config.active_job.enqueue_after_transaction_commit = true` on 8.x.

@@ -8,15 +8,12 @@ is decided by the queue on the server, never here: see the README, "How it behav
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import replace
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _version
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
-from urllib.parse import quote
 
-import httpx
 from django.conf import settings
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
@@ -28,7 +25,7 @@ from django.tasks.signals import task_enqueued
 from django.utils import timezone
 from django.utils.json import normalize_json
 from lessormq import USER_AGENT as CLIENT_USER_AGENT
-from lessormq import ApiError, Client, NotFoundError, RateLimitedError, ServerError, TransportError
+from lessormq import Client, MessageState, NotFoundError
 
 from . import _messages
 from .exceptions import LeaseExpired, MalformedTask
@@ -178,14 +175,16 @@ class LessorMQBackend(BaseTaskBackend):
         :raises TaskResultDoesNotExist: when the message is gone (removed after the
             queue's retention, discarded, deleted) or is not a Django task
         """
-        data = self._read_message(result_id)
-        if data is None:
-            raise TaskResultDoesNotExist(result_id)
         try:
-            path, args, kwargs = _messages.decode(data.get("body"))
+            # With the backend's key: its publish scope reads the messages of its queues.
+            state = self.client.message(result_id)
+        except NotFoundError:
+            raise TaskResultDoesNotExist(result_id) from None
+        try:
+            path, args, kwargs = _messages.decode(state.body)
         except MalformedTask:
             raise TaskResultDoesNotExist(result_id) from None
-        return self._result(data, _messages.load(path), args, kwargs)
+        return self._result(state, _messages.load(path), args, kwargs)
 
     def check(self, **kwargs: Any) -> list[checks.CheckMessage]:
         errors: list[checks.CheckMessage] = []
@@ -208,91 +207,51 @@ class LessorMQBackend(BaseTaskBackend):
         return errors
 
     def _result(
-        self, data: dict[str, Any], task: Task[..., Any], args: list[Any], kwargs: dict[str, Any]
+        self, state: MessageState, task: Task[..., Any], args: list[Any], kwargs: dict[str, Any]
     ) -> TaskResult[..., Any]:
-        queue = str(data.get("queue", ""))
+        queue = state.queue
         queue_name = queue[len(self.queue_prefix):] if queue.startswith(self.queue_prefix) else queue
         task = replace(task, queue_name=queue_name, backend=self.alias, run_after=None)
 
-        attempts = int(data.get("attempts") or 0)
-        consumer = data.get("consumer") or ""
-        status = str(data.get("status"))
-        finished = data.get("completed_at") if status == "completed" else data.get("failed_at")
-        last_error = data.get("last_error")
+        attempts = state.attempts
+        consumer = state.consumer or ""
+        finished = state.completed_at if state.status == "completed" else state.failed_at
         return LessorMQTaskResult(
             task=task,
-            id=str(data["id"]),
-            status=_STATUSES.get(status, TaskResultStatus.READY),
-            enqueued_at=_django_time(data.get("created_at")),
+            id=state.id,
+            status=_STATUSES.get(state.status, TaskResultStatus.READY),
+            enqueued_at=_django_time(state.created_at),
             # The server keeps the claim of the current or last attempt only.
-            started_at=_django_time(data.get("started_at")),
-            last_attempted_at=_django_time(data.get("started_at")),
+            started_at=_django_time(state.started_at),
+            last_attempted_at=_django_time(state.started_at),
             finished_at=_django_time(finished),
             args=args,
             kwargs=kwargs,
             backend=self.alias,
-            errors=[_task_error(last_error)] if isinstance(last_error, dict) else [],
+            errors=[_task_error(state.last_error)] if state.last_error is not None else [],
             # One entry per attempt, so ``attempts`` is the server's count. The server
             # names the worker of the last claim only; earlier ones stay empty.
             worker_ids=[""] * max(attempts - 1, 0) + [str(consumer)] if attempts else [],
         )
 
-    def _read_message(self, message_id: str) -> dict[str, Any] | None:
-        """GET /v1/messages/{id} with the backend's key (its publish scope allows it): not
-        one of the protocol calls of lessormq.Client. Retried like those on network
-        errors, 5xx and 429."""
-        options = self._client_options
-        http: httpx.Client = options.get("http") or httpx.Client()
-        retries = int(options.get("http_retries", 3))
-        delay = float(options.get("retry_delay", 0.1))
-        url = self.url.rstrip("/") + "/v1/messages/" + quote(message_id, safe="")
-        headers = {
-            "Authorization": "Bearer " + self._api_key,
-            "Accept": "application/json",
-            "User-Agent": str(options.get("user_agent", USER_AGENT)),
-        }
-        timeout = float(options.get("timeout", 10.0))
-        try:
-            attempt = 0
-            while True:
-                attempt += 1
-                try:
-                    response = http.get(url, headers=headers, timeout=timeout)
-                except httpx.HTTPError as e:
-                    if attempt > retries:
-                        raise TransportError(f"GET /v1/messages/{message_id} failed: {e!s}") from e
-                    time.sleep(delay * attempt)
-                    continue
-                if response.status_code < 400:
-                    body: dict[str, Any] = response.json()
-                    return body
-                error = ApiError.from_response(response.status_code, _json(response), _retry_after(response))
-                if isinstance(error, NotFoundError):
-                    return None
-                if isinstance(error, (ServerError, RateLimitedError)) and attempt <= retries:
-                    wait = error.retry_after if isinstance(error, RateLimitedError) else None
-                    time.sleep(float(wait) if wait is not None else delay * attempt)
-                    continue
-                raise error
-        finally:
-            if "http" not in options:
-                http.close()
-
 
 def _task_error(error: dict[str, Any]) -> TaskError:
     """A recorded error as Django has errors: the exception's class path and a traceback.
 
-    The server keeps the type, the message and the details a worker sent. The Python
-    client sends the class (``ValueError``, ``shop.errors.OutOfStock``) and where it was
-    raised; a lease that ran out has no type.
+    The server keeps the type, the message and the details a worker sent. The worker of
+    this package sends the class (``ValueError``, ``shop.errors.OutOfStock``) and the whole
+    traceback (lessormq.traceback_details); another worker may send only where it was
+    raised, from which a traceback of one frame is made. A lease that ran out has no type.
     """
     kind = error.get("type")
     if not isinstance(kind, str) or not kind:
         path = f"{LeaseExpired.__module__}.LeaseExpired" if error.get("expired") else "builtins.Exception"
     else:
         path = kind if "." in kind else "builtins." + kind
-    lines = ["Traceback (most recent call last):"]
     details = error.get("details")
+    if isinstance(details, dict) and isinstance(details.get("traceback"), str) and details["traceback"]:
+        return TaskError(exception_class_path=path, traceback=details["traceback"])
+    lines = ["Traceback (most recent call last):"]
     if isinstance(details, dict) and "file" in details and "line" in details:
         lines.append(f'  File "{details["file"]}", line {details["line"]}')
     lines.append(f"{path.rsplit('.', 1)[-1]}: {error.get('message', '')}")
@@ -310,18 +269,3 @@ def _django_time(value: Any) -> datetime | None:
     if not settings.USE_TZ:
         return timezone.make_naive(parsed)
     return parsed
-
-
-def _json(response: httpx.Response) -> Any:
-    try:
-        return response.json() if response.content else None
-    except ValueError:
-        return None
-
-
-def _retry_after(response: httpx.Response) -> int | None:
-    value = response.headers.get("Retry-After")
-    try:
-        return int(value) if value is not None else None
-    except ValueError:
-        return None

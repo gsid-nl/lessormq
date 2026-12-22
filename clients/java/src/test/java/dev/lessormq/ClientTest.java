@@ -69,7 +69,7 @@ class ClientTest {
     }
 
     @Test
-    void publishKeepsNullBodiesEncodesQueuesAndWritesUtcToTheSecond() {
+    void publishKeepsNullBodiesEncodesQueuesAndWritesUtcToTheMillisecond() {
         fake.on("/v1/queues/a%20b%2Fc/messages", answer(201, PUBLISHED, Map.of()));
         Instant at = OffsetDateTime.of(2030, 1, 1, 2, 0, 0, 500_000_000, ZoneOffset.ofHours(2)).toInstant();
 
@@ -77,7 +77,7 @@ class ClientTest {
 
         JsonNode sent = fake.calls("/v1/queues/a%20b%2Fc/messages").get(0);
         assertTrue(sent.has("body") && sent.path("body").isNull(), sent.toString());
-        assertEquals("2030-01-01T00:00:00Z", sent.path("available_at").asString());
+        assertEquals("2030-01-01T00:00:00.500Z", sent.path("available_at").asString());
         assertEquals("k", sent.path("dedup_key").asString());
         assertFalse(sent.has("headers"));
     }

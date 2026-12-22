@@ -83,7 +83,13 @@ Worker(client, "mail", send, route=os.environ.get("VPN_ID")).run()
 
 `Worker` options: `consumer` (host:pid by default), `route`, `wait_seconds` (20),
 `lease_seconds`, `extend_every`, `auto_extend`, `handle_signals`, `max_messages`,
-`max_seconds`, `error_pause`.
+`max_seconds`, `error_pause`, `error_details`.
+
+A failure carries where the exception was raised (`file` and `line`) as its details.
+`error_details` shapes them from the exception: `error_details=traceback_details` sends
+the whole traceback as well (its last 16,000 characters), which administrators then see
+with the failed message. A hook that raises leaves the default details; the failure is
+reported all the same.
 
 ### asyncio
 
@@ -119,6 +125,12 @@ if lease is not None:
 `client.extend(lease)` keeps a lease while a long job runs, and `client.release(lease)`
 hands a message back without counting the attempt. All of them raise `LeaseLostError`
 once the lease has ended: drop the message then, it is someone else's now.
+
+`client.message(id)` reads back what became of a message you published: its `status`
+(`pending`, `processing`, `completed` or `failed`), `attempts`, times (`started_at`,
+`completed_at`, `failed_at`, ...) and `last_error`. A key with the publish scope reads the
+messages of its own queues; `NotFoundError` once the message is gone. A time you give
+(`available_at`) goes to the server to the millisecond.
 
 Many short jobs go faster in batches: `client.claim_batch("mail", 50)` leases up to 50
 ready messages at once (each with its own lease), and `client.ack_batch(leases)` acks them

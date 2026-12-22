@@ -48,6 +48,9 @@ type Coord interface {
 	// Hashes and sorted sets for the workers of a queue.
 	HSet(ctx context.Context, key, field, value string, ttl time.Duration)
 	HGetAll(ctx context.Context, keys ...string) []map[string]string
+	// HDelUnchanged removes the fields that still hold the value given: what a reader
+	// found stale goes, unless it was written again in the meantime.
+	HDelUnchanged(ctx context.Context, key string, fields map[string]string)
 	ZAdd(ctx context.Context, key, member string, score float64, ttl time.Duration)
 	ZRem(ctx context.Context, key, member string)
 	// ZAbove drops the members scored up to min and returns the others.

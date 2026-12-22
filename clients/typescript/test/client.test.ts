@@ -50,7 +50,7 @@ test("publish keeps null bodies, encodes queue names and writes times in UTC", a
   assert.deepEqual(fake.calls("/v1/queues/q%2F1/messages")[0], {
     body: null,
     dedup_key: "k1",
-    available_at: "2030-01-01T02:00:00Z",
+    available_at: "2030-01-01T02:00:00.500Z",
   });
 });
 

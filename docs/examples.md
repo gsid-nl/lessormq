@@ -120,8 +120,6 @@ framework:
         transports:
             mail:
                 dsn: 'lessormq://%env(LESSORMQ_KEY)%@mq.example.com/mail'
-                options:
-                    wait_seconds: 5
                 retry_strategy:
                     max_retries: 0
         routing:
